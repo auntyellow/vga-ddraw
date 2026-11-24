@@ -16,15 +16,16 @@
   #define printf(x) DbgPrint x
 #endif
 
-#ifdef DVGA2
-  #define DEVICE_NAME  L"\\Device\\DirectVGA2"
-  #define SYMLINK_NAME L"\\DosDevices\\DirectVGA2"
-#else
-  #define DEVICE_NAME  L"\\Device\\DirectVGA"
-  #define SYMLINK_NAME L"\\DosDevices\\DirectVGA"
-#endif
+#define DEVICE_NAME  L"\\Device\\DirectVGA"
+#define SYMLINK_NAME L"\\DosDevices\\DirectVGA"
+
 // 2m is enough for 800x600x32
 #define MAP_MEM_LEN  0x200000
+
+typedef struct {
+  PMDL MappingMdl;
+  PVOID UserAddress;
+} DVGA_FILE_EXTENSION, *PDVGA_FILE_EXTENSION;
 
 NTSTATUS Stub(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
   PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
@@ -35,91 +36,47 @@ NTSTATUS Stub(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
   return STATUS_SUCCESS;
 }
 
-#ifdef DVGA2
+NTSTATUS Create(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+  PFILE_OBJECT fileObject = IoGetCurrentIrpStackLocation(Irp)->FileObject;
+  PDVGA_FILE_EXTENSION fileExtension = (PDVGA_FILE_EXTENSION) ExAllocatePool(NonPagedPool, sizeof(DVGA_FILE_EXTENSION));
 
-NTSTATUS DirectWrite(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
-  PUCHAR mappedAddr = *((PVOID *) DeviceObject->DeviceExtension);
-  PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
-  PUCHAR buffer = NULL;
-  ULONG dstOffset, dstWidth, srcWidth, height, safeHeight, size, i;
-
-  if (Irp->MdlAddress != NULL) {
-    buffer = MmGetSystemAddressForMdlSafe(Irp->MdlAddress, NormalPagePriority);
-  }
-  if (buffer == NULL) {
-    printf(("Unable to get address for MDL\n"));
+  if (fileExtension == NULL) {
+    printf(("Unable to allocate file extension\n"));
     Irp->IoStatus.Status = STATUS_INSUFFICIENT_RESOURCES;
     Irp->IoStatus.Information = 0;
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
     return STATUS_INSUFFICIENT_RESOURCES;
   }
 
-  if (stack->Parameters.Write.Length < sizeof(ULONG)*4) {
-    printf(("Buffer too small for headers\n"));
-    Irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
-    Irp->IoStatus.Information = 0;
-    IoCompleteRequest(Irp, IO_NO_INCREMENT);
-    return STATUS_INVALID_PARAMETER;
-  }
-  dstOffset = *(PULONG) buffer;
-  dstWidth = *((PULONG) buffer + 1);
-  srcWidth = *((PULONG) buffer + 2);
-  height = *((PULONG) buffer + 3);
-  buffer += sizeof(ULONG)*4;
-  if (srcWidth == 0 || dstWidth < srcWidth) {
-    printf(("Error: invalid srcWidth %u or dstWidth %u\n", srcWidth, dstWidth));
-    Irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
-    Irp->IoStatus.Information = 0;
-    IoCompleteRequest(Irp, IO_NO_INCREMENT);
-    return STATUS_INVALID_PARAMETER;
-  }
-  if (dstOffset >= MAP_MEM_LEN || MAP_MEM_LEN - dstOffset < srcWidth) {
-    printf(("Error: dstOffset (0x%X) + srcWidth (0x%X) exceeds MAP_MEM_LEN (0x%X)\n", dstOffset, srcWidth, MAP_MEM_LEN));
-    Irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
-    Irp->IoStatus.Information = 0;
-    IoCompleteRequest(Irp, IO_NO_INCREMENT);
-    return STATUS_INVALID_PARAMETER;
-  }
-  safeHeight = (MAP_MEM_LEN - dstOffset - srcWidth)/dstWidth + 1;
-  if (safeHeight < height) {
-    printf(("Truncating height by dst: requested %u, safe %u\n", height, safeHeight));
-    height = safeHeight;
-  }
-  safeHeight = (stack->Parameters.Write.Length - sizeof(ULONG)*4)/srcWidth;
-  if (safeHeight < height) {
-    printf(("Truncating height by src: requested %u, safe %u\n", height, safeHeight));
-    height = safeHeight;
-  }
-  size = srcWidth*height;
-  if (sizeof(ULONG)*4 + size != stack->Parameters.Write.Length) {
-    printf(("Size mismatch: %u + %u x %u = %u, length = %u\n", sizeof(ULONG)*4, srcWidth, height, sizeof(ULONG)*4 + size, stack->Parameters.Write.Length));
-  }
+  fileExtension->MappingMdl = NULL;
+  fileExtension->UserAddress = NULL;
+  fileObject->FsContext = fileExtension;
+  printf(("Created\n"));
 
-  printf(("Ready to write %u x %u = %u bytes from 0x%p to 0x%p\n", srcWidth, height, size, buffer, mappedAddr));
-  __try {
-    mappedAddr += dstOffset;
-    for (i = 0; i < height; i ++) {
-      RtlCopyMemory(mappedAddr, buffer, srcWidth);
-      mappedAddr += dstWidth;
-      buffer += srcWidth;
-    }
-    printf(("RtlCopyMemory Done\n"));
-    Irp->IoStatus.Status = STATUS_SUCCESS;
-    Irp->IoStatus.Information = sizeof(ULONG)*4 + size;
-  } __except (
-    DbgPrint("Exception Addr: 0x%p\n", ((PEXCEPTION_POINTERS) GetExceptionInformation())->ExceptionRecord->ExceptionAddress),
-    EXCEPTION_EXECUTE_HANDLER
-  ) {
-    printf(("RtlCopyMemory Exception. Current IRQL: %u, Exception Code: 0x%08X\n", KeGetCurrentIrql(), GetExceptionCode()));
-    Irp->IoStatus.Status = GetExceptionCode();
-    Irp->IoStatus.Information = 0;
-  }
-
+  Irp->IoStatus.Status = STATUS_SUCCESS;
+  Irp->IoStatus.Information = 0;
   IoCompleteRequest(Irp, IO_NO_INCREMENT);
-  return Irp->IoStatus.Status;
+  return STATUS_SUCCESS;
 }
 
-#else
+NTSTATUS Close(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+  PFILE_OBJECT fileObject = IoGetCurrentIrpStackLocation(Irp)->FileObject;
+  PDVGA_FILE_EXTENSION fileExtension = (PDVGA_FILE_EXTENSION) fileObject->FsContext;
+
+  if (fileExtension->MappingMdl != NULL) {
+    MmUnmapLockedPages(fileExtension->UserAddress, fileExtension->MappingMdl);
+    IoFreeMdl(fileExtension->MappingMdl);
+    printf(("User Address unmapped\n"));
+  }
+  ExFreePool(fileExtension);
+  fileExtension = NULL;
+  printf(("Closed\n"));
+
+  Irp->IoStatus.Status = STATUS_SUCCESS;
+  Irp->IoStatus.Information = 0;
+  IoCompleteRequest(Irp, IO_NO_INCREMENT);
+  return STATUS_SUCCESS;
+}
 
 NTSTATUS DirectWrite(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
   PUCHAR mappedAddr = *((PVOID *) DeviceObject->DeviceExtension);
@@ -161,7 +118,71 @@ NTSTATUS DirectWrite(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
   return Irp->IoStatus.Status;
 }
 
-#endif
+NTSTATUS DeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+  PUCHAR mappedAddr = *((PVOID *) DeviceObject->DeviceExtension);
+  PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
+  PDVGA_FILE_EXTENSION fileExtension;
+  PMDL mdl;
+  PVOID userAddress;
+
+  if (Irp->AssociatedIrp.SystemBuffer == NULL) {
+    Irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return STATUS_INVALID_PARAMETER;
+  }
+
+  if (stack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(PVOID)) {
+    Irp->IoStatus.Status = STATUS_BUFFER_TOO_SMALL;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return STATUS_BUFFER_TOO_SMALL;
+  }
+
+  fileExtension = (PDVGA_FILE_EXTENSION) stack->FileObject->FsContext;
+  if (fileExtension->UserAddress != NULL) {
+    printf(("User Address already mapped\n"));
+    *((PVOID *) Irp->AssociatedIrp.SystemBuffer) = fileExtension->UserAddress;
+    Irp->IoStatus.Status = STATUS_SUCCESS;
+    Irp->IoStatus.Information = sizeof(PVOID);
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return STATUS_SUCCESS;
+  }
+
+  mdl = IoAllocateMdl(mappedAddr, MAP_MEM_LEN, FALSE, FALSE, NULL);
+  if (mdl == NULL) {
+    printf(("Failed to allocate MDL\n"));
+    Irp->IoStatus.Status = STATUS_INSUFFICIENT_RESOURCES;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return STATUS_INSUFFICIENT_RESOURCES;
+  }
+
+  __try {
+    MmBuildMdlForNonPagedPool(mdl);
+    userAddress = MmMapLockedPages(mdl, UserMode);
+  } __except (
+    DbgPrint("Exception Addr: 0x%p\n", ((PEXCEPTION_POINTERS) GetExceptionInformation())->ExceptionRecord->ExceptionAddress),
+    EXCEPTION_EXECUTE_HANDLER
+  ) {
+    printf(("MmMapLockedPages Exception. Current IRQL: %u, Exception Code: 0x%08X\n", KeGetCurrentIrql(), GetExceptionCode()));
+    IoFreeMdl(mdl);
+    Irp->IoStatus.Status = STATUS_INSUFFICIENT_RESOURCES;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return STATUS_INSUFFICIENT_RESOURCES;
+  }
+
+  fileExtension->MappingMdl = mdl;
+  fileExtension->UserAddress = userAddress;
+  *((PVOID *) Irp->AssociatedIrp.SystemBuffer) = userAddress;
+  printf(("User Address mapped\n"));
+
+  Irp->IoStatus.Status = STATUS_SUCCESS;
+  Irp->IoStatus.Information = sizeof(PVOID);
+  IoCompleteRequest(Irp, IO_NO_INCREMENT);
+  return STATUS_SUCCESS;
+}
 
 void DriverUnload(PDRIVER_OBJECT DriverObject) {
   UNICODE_STRING symlinkName;
@@ -251,7 +272,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
   for (i = 0; i < IRP_MJ_MAXIMUM_FUNCTION; i++) {
     DriverObject->MajorFunction[i] = Stub;
   }
+  DriverObject->MajorFunction[IRP_MJ_CREATE] = Create;
+  DriverObject->MajorFunction[IRP_MJ_CLOSE] = Close;
   DriverObject->MajorFunction[IRP_MJ_WRITE] = DirectWrite;
+  DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = DeviceControl;
   DriverObject->DriverUnload = DriverUnload;
   deviceObject->Flags &= ~DO_DEVICE_INITIALIZING;
 

@@ -1,0 +1,28 @@
+#include "..\version.h"
+
+1 VERSIONINFO
+FILEVERSION VERSION
+PRODUCTVERSION VERSION
+{
+    BLOCK "StringFileInfo"
+    {
+        BLOCK "040904B0"
+        {
+            VALUE "CompanyName", ""
+            VALUE "FileDescription", "DirectVGA Driver"
+            VALUE "FileVersion", VERSION_STRING
+            VALUE "InternalName", "dvga"
+            VALUE "LegalCopyright", "Copyright (c) 2026"
+            VALUE "LegalTrademarks", ""
+            VALUE "OriginalFileName", "dvga.sys"
+            VALUE "ProductName", "DirectVGA"
+            VALUE "ProductVersion", VERSION_STRING
+            VALUE "Comments", "https://github.com/auntyellow/vga-ddraw"
+        }
+    }
+
+    BLOCK "VarFileInfo"
+    {
+        VALUE "Translation",  0x0409, 0x04B0
+    }
+}

@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <windows.h>
+
 #define PITCH(x) ((x + 3) & ~3)
 #define BMP_WIDTH 64
 #define BMP_HEIGHT 64
@@ -11,6 +12,9 @@
 #define IMG_PITCH PITCH(BMP_WIDTH*XPITCH)
 #define SCREEN_PITCH PITCH(SCREEN_WIDTH*XPITCH)
 #define _256_TO_6(x) (((x) + 25)/51)
+
+extern LPVOID GetDVGAAddress(void);
+extern void WritePalette(LPPALETTEENTRY, LONG);
 
 void DbgPrint(const char *format, ...) {
   va_list args;
@@ -37,11 +41,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   FILE *fp;
   BITMAPFILEHEADER bmfh;
   BITMAPINFOHEADER bmih;
-  int x, y, dx, dy;
-  DWORD written;
+  int x, y, dx, dy, i;
   BYTE bmBits[BMP_HEIGHT*BMP_PITCH];
-  BYTE data[16 + BMP_HEIGHT*IMG_PITCH];
-  LPBYTE src, dst;
+  BYTE data[BMP_HEIGHT][IMG_PITCH];
+  DWORD returned, written;
+  LPBYTE src, dst, lpDVGA, lp;
   DEVMODE devMode;
   MSG msg;
   LONG result;
@@ -80,12 +84,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   }
   fclose(fp);
 
-  ((LPDWORD) data)[1] = SCREEN_PITCH;
-  ((LPDWORD) data)[2] = BMP_WIDTH*XPITCH;
-  ((LPDWORD) data)[3] = BMP_HEIGHT;
   for (y = 0; y < BMP_HEIGHT; y ++) {
     src = bmBits + (BMP_HEIGHT - 1 - y)*BMP_PITCH;
-    dst = data + 16 + y*IMG_PITCH;
+    dst = data[y];
     for (x = 0; x < BMP_WIDTH; x ++) {
 #if TEST_BPP == 8
       dst[0] = _256_TO_6(src[2])*36 + _256_TO_6(src[1])*6 + _256_TO_6(src[0]);
@@ -136,23 +137,33 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   wc.lpfnWndProc = WndProc;
   wc.hInstance = hInst;
   wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-  wc.lpszClassName = "DVGA2Wnd";
+  wc.lpszClassName = "DVGADemoWnd";
   if (RegisterClass(&wc) == 0) {
-    DbgPrint("Error %d: Could not register class \"DVGA2Wnd\".\n", GetLastError());
+    DbgPrint("Error %d: Could not register class \"DVGADemoWnd\".\n", GetLastError());
     return 1;
   }
-  hwnd = CreateWindow("DVGA2Wnd", "DVGA2 Demo", WS_POPUP | WS_VISIBLE, 0, 0, 0 /* SCREEN_WIDTH */, 0 /* SCREEN_HEIGHT */, NULL, NULL, hInst, NULL);
+  hwnd = CreateWindow("DVGADemoWnd", "DVGA Demo", WS_POPUP | WS_VISIBLE, 0, 0, 0 /* SCREEN_WIDTH */, 0 /* SCREEN_HEIGHT */, NULL, NULL, hInst, NULL);
   if (!hwnd) {
     DbgPrint("Error %d: Could not create window.\n", GetLastError());
     return 1;
   }
   ShowWindow(hwnd, SW_SHOW);
 
-  hDVGA = CreateFile("\\\\.\\DirectVGA2", GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+  hDVGA = CreateFile("\\\\.\\DirectVGA", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
   if (hDVGA == INVALID_HANDLE_VALUE) {
-    DbgPrint("Error %d: Could not open device \\\\.\\DirectVGA2. Make sure the driver is loaded.\n", GetLastError());
-    DestroyWindow(hwnd);
-    return 1;
+    lpDVGA = GetDVGAAddress();
+    if (lpDVGA == NULL) {
+      DbgPrint("Error: Could not open device DirectVGA (WinNT) or get DVGA address (Win9x).\n");
+      DestroyWindow(hwnd);
+      return 1;
+    }
+  } else {
+    if (!DeviceIoControl(hDVGA, 0, NULL, 0, &lpDVGA, sizeof(LPBYTE), &returned, NULL)) {
+      DbgPrint("Error %d: Could not map framebuffer.\n", GetLastError());
+      CloseHandle(hDVGA);
+      DestroyWindow(hwnd);
+      return 1;
+    }
   }
 
 #if TEST_BPP == 8
@@ -175,6 +186,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   hDPal = CreateFile("\\\\.\\DirectPalette", GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
   if (hDPal == INVALID_HANDLE_VALUE) {
     // DbgPrint("Warning %d: Could not open device \\\\.\\DirectPalette.\n", GetLastError());
+    WritePalette(pLogPal->palPalEntry, pLogPal->palNumEntries);
   } else {
     if (WriteFile(hDPal, pLogPal->palPalEntry, pLogPal->palNumEntries*4, &written, NULL)) {
       // DbgPrint("Wrote %d bytes into VGA palette\n", written);
@@ -226,16 +238,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     }
     // DbgPrint("Position: (%d, %d)\n", x, y);
     // Render
-    ((LPDWORD) data)[0] = y*SCREEN_PITCH + x*XPITCH;
-    if (WriteFile(hDVGA, data, sizeof(data), &written, NULL)) {
-      // DbgPrint("Wrote %d bytes to (%d, %d)\n", written, x, y);
-    } else {
-      DbgPrint("Error %d: Write failed\n", GetLastError());
+    lp = lpDVGA + y*SCREEN_PITCH + x*XPITCH;
+    for (i = 0; i < BMP_HEIGHT; i ++) {
+      memcpy(lp, data[i], BMP_WIDTH*XPITCH);
+      lp += SCREEN_PITCH;
     }
     Sleep(10);
   }
   CloseHandle(hDVGA);
   DestroyWindow(hwnd);
-  UnregisterClass("DVGA2Wnd", hInst);
+  UnregisterClass("DVGADemoWnd", hInst);
   return 0;
 }
