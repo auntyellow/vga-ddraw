@@ -14,11 +14,10 @@ static int GetInt(LPCSTR key, int defaultValue);
 static DWORD GetString(LPCSTR key, LPCSTR defaultValue, LPSTR outString, DWORD outSize);
 static void CreateSettingsIni();
 
-void Settings_Load()
+void Settings_Init()
 {
     //set up settings ini
     char cwd[MAX_PATH];
-    char tmp[256];
     GetCurrentDirectoryA(sizeof(cwd), cwd);
     _snprintf(SettingsIniPath, sizeof(SettingsIniPath), "%s\\ddraw.ini", cwd);
 
@@ -29,7 +28,16 @@ void Settings_Load()
     char ProcessFilePath[MAX_PATH] = { 0 };
     GetModuleFileNameA(NULL, ProcessFilePath, MAX_PATH);
     _splitpath(ProcessFilePath, NULL, NULL, ProcessFileName, NULL);
+}
 
+DWORD Settings_Load_TimePeriod()
+{
+    return GetInt("timeperiod", 1);
+}
+
+void Settings_Load()
+{
+    char tmp[256];
     //load settings from ini
     // ddraw->windowed = GetBool("windowed", FALSE);
     ddraw->border = GetBool("border", TRUE);
@@ -213,6 +221,10 @@ static void CreateSettingsIni()
             "; Stretch to custom resolution, 0 = defaults to the size game requests\n"
             "width=0\n"
             "height=0\n"
+            "\n"
+            "; Set minimum resolution for periodic timers\n"
+            "; Note: may impact audio, set 0 (default 15.6ms) if there are echoes under Windows 9x\n"
+            "timeperiod=1\n"
             "\n"
             "; Override the width/height settings shown above and always stretch to fullscreen\n"
             "; Note: Can be combined with 'windowed=true' to get windowed-fullscreen aka borderless mode\n"

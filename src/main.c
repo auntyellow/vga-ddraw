@@ -55,6 +55,8 @@ BOOL screenshot(struct IDirectDrawSurfaceImpl *lpDDSurface)
     return TRUE;
 }
 
+void Settings_Init();
+DWORD Settings_Load_TimePeriod();
 void Settings_Load();
 void Settings_Save(RECT *lpRect, int windowState);
 void dinput_init();
@@ -64,6 +66,7 @@ IDirectDrawImpl *ddraw = NULL;
 RECT WindowRect = { .left = -32000, .top = -32000, .right = 0, .bottom = 0 };
 int WindowState = -1;
 // BOOL Direct3D9Active;
+BOOL TimePeriod;
 BOOL GameHandlesClose;
 BOOL ChildWindowExists;
 
@@ -105,8 +108,12 @@ BOOL WINAPI DllMain(HANDLE hDll, DWORD dwReason, LPVOID lpReserved)
                         setProcessDPIAware();
                 }
             }
-            
-            timeBeginPeriod(1);
+
+            Settings_Init();
+            TimePeriod = Settings_Load_TimePeriod();
+            if (TimePeriod > 0) {
+                timeBeginPeriod(TimePeriod);
+            }
             dinput_init();
             break;
         }
@@ -116,7 +123,9 @@ BOOL WINAPI DllMain(HANDLE hDll, DWORD dwReason, LPVOID lpReserved)
             
             Settings_Save(&WindowRect, WindowState);
 
-            timeEndPeriod(1);
+            if (TimePeriod > 0) {
+                timeEndPeriod(TimePeriod);
+            }
             break;
         }
     }
