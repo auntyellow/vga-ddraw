@@ -59,7 +59,7 @@ NTSTATUS Create(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
   return STATUS_SUCCESS;
 }
 
-NTSTATUS Close(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+NTSTATUS Cleanup(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
   PFILE_OBJECT fileObject = IoGetCurrentIrpStackLocation(Irp)->FileObject;
   PDVGA_FILE_EXTENSION fileExtension = (PDVGA_FILE_EXTENSION) fileObject->FsContext;
 
@@ -70,7 +70,7 @@ NTSTATUS Close(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
   }
   ExFreePool(fileExtension);
   fileExtension = NULL;
-  printf(("Closed\n"));
+  printf(("Cleaned up\n"));
 
   Irp->IoStatus.Status = STATUS_SUCCESS;
   Irp->IoStatus.Information = 0;
@@ -118,31 +118,35 @@ NTSTATUS DirectWrite(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
   return Irp->IoStatus.Status;
 }
 
-NTSTATUS DeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+NTSTATUS GetUserAddress(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
   PUCHAR mappedAddr = *((PVOID *) DeviceObject->DeviceExtension);
   PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
+  PVOID *buffer = NULL;
   PDVGA_FILE_EXTENSION fileExtension;
   PMDL mdl;
   PVOID userAddress;
 
-  if (Irp->AssociatedIrp.SystemBuffer == NULL) {
-    Irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
-    Irp->IoStatus.Information = 0;
-    IoCompleteRequest(Irp, IO_NO_INCREMENT);
-    return STATUS_INVALID_PARAMETER;
-  }
-
-  if (stack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(PVOID)) {
+  if (stack->Parameters.Read.Length < sizeof(PVOID)) {
     Irp->IoStatus.Status = STATUS_BUFFER_TOO_SMALL;
     Irp->IoStatus.Information = 0;
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
     return STATUS_BUFFER_TOO_SMALL;
   }
+  if (Irp->MdlAddress != NULL) {
+    buffer = MmGetSystemAddressForMdlSafe(Irp->MdlAddress, NormalPagePriority);
+  }
+  if (buffer == NULL) {
+    printf(("Unable to get address for MDL\n"));
+    Irp->IoStatus.Status = STATUS_INSUFFICIENT_RESOURCES;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return STATUS_INSUFFICIENT_RESOURCES;
+  }
 
   fileExtension = (PDVGA_FILE_EXTENSION) stack->FileObject->FsContext;
   if (fileExtension->UserAddress != NULL) {
     printf(("User Address already mapped\n"));
-    *((PVOID *) Irp->AssociatedIrp.SystemBuffer) = fileExtension->UserAddress;
+    *buffer = fileExtension->UserAddress;
     Irp->IoStatus.Status = STATUS_SUCCESS;
     Irp->IoStatus.Information = sizeof(PVOID);
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
@@ -157,7 +161,6 @@ NTSTATUS DeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
     return STATUS_INSUFFICIENT_RESOURCES;
   }
-
   __try {
     MmBuildMdlForNonPagedPool(mdl);
     userAddress = MmMapLockedPages(mdl, UserMode);
@@ -166,6 +169,9 @@ NTSTATUS DeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     EXCEPTION_EXECUTE_HANDLER
   ) {
     printf(("MmMapLockedPages Exception. Current IRQL: %u, Exception Code: 0x%08X\n", KeGetCurrentIrql(), GetExceptionCode()));
+  }
+  if (userAddress == NULL) {
+    printf(("MmMapLockedPages Failed\n"));
     IoFreeMdl(mdl);
     Irp->IoStatus.Status = STATUS_INSUFFICIENT_RESOURCES;
     Irp->IoStatus.Information = 0;
@@ -175,7 +181,7 @@ NTSTATUS DeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
 
   fileExtension->MappingMdl = mdl;
   fileExtension->UserAddress = userAddress;
-  *((PVOID *) Irp->AssociatedIrp.SystemBuffer) = userAddress;
+  *buffer = userAddress;
   printf(("User Address mapped\n"));
 
   Irp->IoStatus.Status = STATUS_SUCCESS;
@@ -273,9 +279,9 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
     DriverObject->MajorFunction[i] = Stub;
   }
   DriverObject->MajorFunction[IRP_MJ_CREATE] = Create;
-  DriverObject->MajorFunction[IRP_MJ_CLOSE] = Close;
+  DriverObject->MajorFunction[IRP_MJ_READ] = GetUserAddress;
   DriverObject->MajorFunction[IRP_MJ_WRITE] = DirectWrite;
-  DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = DeviceControl;
+  DriverObject->MajorFunction[IRP_MJ_CLEANUP] = Cleanup;
   DriverObject->DriverUnload = DriverUnload;
   deviceObject->Flags &= ~DO_DEVICE_INITIALIZING;
 

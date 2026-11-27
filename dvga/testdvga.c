@@ -44,7 +44,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   int x, y, dx, dy, i;
   BYTE bmBits[BMP_HEIGHT*BMP_PITCH];
   BYTE data[BMP_HEIGHT][IMG_PITCH];
-  DWORD returned, written;
+  DWORD bytesRead, bytesWritten;
   LPBYTE src, dst, lpDVGA, lp;
   DEVMODE devMode;
   MSG msg;
@@ -149,7 +149,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   }
   ShowWindow(hwnd, SW_SHOW);
 
-  hDVGA = CreateFile("\\\\.\\DirectVGA", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+  hDVGA = CreateFile("\\\\.\\DirectVGA", GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
   if (hDVGA == INVALID_HANDLE_VALUE) {
     lpDVGA = GetDVGAAddress();
     if (lpDVGA == NULL) {
@@ -158,7 +158,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
       return 1;
     }
   } else {
-    if (!DeviceIoControl(hDVGA, 0, NULL, 0, &lpDVGA, sizeof(LPBYTE), &returned, NULL)) {
+    if (!ReadFile(hDVGA, &lpDVGA, sizeof(LPBYTE), &bytesRead, NULL)) {
       DbgPrint("Error %d: Could not map framebuffer.\n", GetLastError());
       CloseHandle(hDVGA);
       DestroyWindow(hwnd);
@@ -188,7 +188,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     // DbgPrint("Warning %d: Could not open device \\\\.\\DirectPalette.\n", GetLastError());
     WritePalette(pLogPal->palPalEntry, pLogPal->palNumEntries);
   } else {
-    if (WriteFile(hDPal, pLogPal->palPalEntry, pLogPal->palNumEntries*4, &written, NULL)) {
+    if (WriteFile(hDPal, pLogPal->palPalEntry, pLogPal->palNumEntries*4, &bytesWritten, NULL)) {
       // DbgPrint("Wrote %d bytes into VGA palette\n", written);
     } else {
       DbgPrint("Error %d: Write palette failed\n", GetLastError());
@@ -245,7 +245,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     }
     Sleep(10);
   }
-  CloseHandle(hDVGA);
+  if (hDVGA != INVALID_HANDLE_VALUE) {
+    CloseHandle(hDVGA);
+  }
   DestroyWindow(hwnd);
   UnregisterClass("DVGADemoWnd", hInst);
   return 0;
