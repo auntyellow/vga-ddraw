@@ -88,6 +88,10 @@ typedef HRESULT (WINAPI *DirectDrawEnumerateA_t)(LPDDENUMCALLBACKA, LPVOID);
 
 static DirectDrawCreate_t pReal_DirectDrawCreate = NULL;
 static DirectDrawEnumerateA_t pReal_DirectDrawEnumerateA = NULL;
+static HANDLE g_hDVGA = INVALID_HANDLE_VALUE;
+static LPVOID g_lpDVGA = NULL;
+
+extern LPVOID GetDVGAAddress(void);
 
 static void LoadRealDDraw()
 {
@@ -127,6 +131,7 @@ WrappedDirectDraw *WRAP_DirectDraw(LPDIRECTDRAW real, BOOL bDirectDraw2);
 typedef struct WrappedSurface {
     IDirectDrawSurfaceVtbl *lpVtbl;
     LPDIRECTDRAWSURFACE real, attached;
+    DDSURFACEDESC ddsd;
     WrappedDirectDraw *lpWrappedDD;
     LONG ref;
 } WrappedSurface;
@@ -343,6 +348,15 @@ HRESULT STDMETHODCALLTYPE DD_CreateSurface(WrappedDirectDraw *This, LPDDSURFACED
         return hr;
     }
 
+    ZeroMemory(&ddsd, sizeof(ddsd));
+    ddsd.dwSize = sizeof(ddsd);
+    hr = real->lpVtbl->GetSurfaceDesc(real, &ddsd);
+    if (FAILED(hr)) {
+        printf(("DD_CreateSurface: GetSurfaceDesc returned 0x%08lX\n", hr));
+        This->real->lpVtbl->Release(This->real);
+        return hr;
+    }
+
     attached = NULL;
     if (bAttach) {
         UNREFERENCED_PARAMETER(ddsCaps);
@@ -353,12 +367,7 @@ HRESULT STDMETHODCALLTYPE DD_CreateSurface(WrappedDirectDraw *This, LPDDSURFACED
         printf(("DD_CreateSurface: GetAttachedSurface returned 0x%08lX (use Flip), attached=0x%p\n", hr, attached));
 #endif
 #ifdef RA95_BLTFAST
-        ZeroMemory(&ddsd, sizeof(ddsd));
-        ddsd.dwSize = sizeof(ddsd);
-        hr = real->lpVtbl->GetSurfaceDesc(real, &ddsd);
-        if (FAILED(hr)) {
-            printf(("DD_CreateSurface: GetSurfaceDesc returned 0x%08lX (ignored)\n", hr));
-        } else if ((ddsd.dwFlags & (DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT)) != (DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT)) {
+        if ((ddsd.dwFlags & (DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT)) != (DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT)) {
             printf(("DD_CreateSurface: flags returned by GetSurfaceDesc doesn't contain DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT (ignored)\n"));
 #ifndef NDEBUG
             dump_ddsd(ddsd.dwFlags);
@@ -374,6 +383,7 @@ HRESULT STDMETHODCALLTYPE DD_CreateSurface(WrappedDirectDraw *This, LPDDSURFACED
     }
 
     *ppSurf = WRAP_Surface(real, attached, This);
+    (*ppSurf)->ddsd = ddsd;
     printf(("DD_CreateSurface: returned wrapped=0x%p, lpSurface=0x%p\n", *ppSurf, lpddsd->lpSurface));
     return S_OK;
 }
@@ -503,6 +513,7 @@ HRESULT STDMETHODCALLTYPE DD_GetGDISurface(WrappedDirectDraw *This, WrappedSurfa
         printf(("DD_GetGDISurface returned 0x%08lX\n", hr));
         return hr;
     }
+    // TODO: ppSurf is primary, so should init attached and ddsd like DD_CreateSurface
     *ppSurf = WRAP_Surface(real, NULL, This);
     printf(("DD_GetGDISurface: returned wrapped=0x%p\n", *ppSurf));
     return S_OK;
@@ -688,6 +699,7 @@ HRESULT STDMETHODCALLTYPE Surf_QueryInterface(WrappedSurface *This, REFIID riid,
             This->attached->lpVtbl->AddRef(This->attached);
         }
         pWrapped = WRAP_Surface((LPDIRECTDRAWSURFACE) *ppvObj, This->attached, This->lpWrappedDD);
+        pWrapped->ddsd = This->ddsd;
         // This can fix ref deviation in cnc-ddraw 1.3.8.0
         // InterlockedIncrement(&This->ref);
         printf(("Surf_QueryInterface: new_real=0x%p, new_wrapped=0x%p\n", *ppvObj, pWrapped));
@@ -921,9 +933,9 @@ HRESULT STDMETHODCALLTYPE Surf_GetPixelFormat(WrappedSurface *This, LPDDPIXELFOR
 
 HRESULT STDMETHODCALLTYPE Surf_GetSurfaceDesc(WrappedSurface *This, LPDDSURFACEDESC lpddsd)
 {
-    HRESULT hr = This->real->lpVtbl->GetSurfaceDesc(This->real, lpddsd);
-    printf(("Surf_GetSurfaceDesc: this=0x%p desc=0x%p result=0x%08lX\n", This, lpddsd, hr));
-    return hr;
+    printf(("Surf_GetSurfaceDesc: this=0x%p desc=0x%p\n", This, lpddsd));
+    *lpddsd = This->ddsd;
+    return S_OK;
 }
 
 HRESULT STDMETHODCALLTYPE Surf_Initialize(WrappedSurface *This, WrappedDirectDraw *lpDD, LPDDSURFACEDESC lpddsd)
@@ -946,6 +958,16 @@ HRESULT STDMETHODCALLTYPE Surf_Lock(WrappedSurface *This, LPRECT lpRect, LPDDSUR
     char szRect[RECT_STRLEN];
     dump_rect(szRect, lpRect);
     printf(("Surf_Lock: this=0x%p rect=%s desc=0x%p flags=0x%08lX event=0x%p\n", This, szRect, lpddsd, dwFlags, hEvent));
+    if ((This->ddsd.ddsCaps.dwCaps & DDSCAPS_PRIMARYSURFACE) && g_lpDVGA) {
+        printf(("Surf_Lock: use DirectVGA surface"));
+        *lpddsd = This->ddsd;
+        if (lpRect) {
+            lpddsd->lpSurface = (LPBYTE) g_lpDVGA + lpRect->top*lpddsd->lPitch + lpRect->left*(lpddsd->ddpfPixelFormat.dwRGBBitCount/8);
+        } else {
+            lpddsd->lpSurface = g_lpDVGA;
+        }
+        return S_OK;
+    }
     if (This->attached) {
         hr = This->attached->lpVtbl->Lock(This->attached, lpRect, lpddsd, dwFlags, hEvent);
         printf(("Surf_Lock: attached=0x%p lpSurface=0x%p result=0x%08lX\n", This->attached, lpddsd->lpSurface, hr));
@@ -1008,6 +1030,10 @@ HRESULT STDMETHODCALLTYPE Surf_Unlock(WrappedSurface *This, LPRECT lpRect)
     char szRect[RECT_STRLEN];
     dump_rect(szRect, lpRect);
     printf(("Surf_Unlock: this=0x%p rect=%s\n", This, szRect));
+    if ((This->ddsd.ddsCaps.dwCaps & DDSCAPS_PRIMARYSURFACE) && g_lpDVGA) {
+        printf(("Surf_Unlock: use DirectVGA surface"));
+        return S_OK;
+    }
     if (This->attached) {
         hr = This->attached->lpVtbl->Unlock(This->attached, lpRect);
         UNREFERENCED_PARAMETER(hr2);
@@ -1053,6 +1079,7 @@ HRESULT STDMETHODCALLTYPE Surf_UpdateOverlayZOrder(WrappedSurface *This, DWORD d
 
 HRESULT STDMETHODCALLTYPE Surf_GetDDInterface(WrappedSurface *This, LPVOID *lplpDD)
 {
+    *lplpDD = This->lpWrappedDD;
     DD_AddRef(This->lpWrappedDD);
     printf(("Surf_GetDDInterface: this=0x%p wrapped_dd=0x%p\n", This, This->lpWrappedDD));
     return S_OK;
@@ -1419,6 +1446,7 @@ HRESULT WINAPI DirectDrawEnumerateA(LPDDENUMCALLBACKA lpCallback, LPVOID lpConte
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
 {
     OSVERSIONINFO osvi;
+    DWORD dwBytesRead;
     printf(("DllMain: reason=%lu hinst=0x%p\n", fdwReason, hinstDLL));
 
     if (fdwReason == DLL_PROCESS_ATTACH) {
@@ -1432,7 +1460,29 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
             // g_fdDebug = _fileno(g_fpDebug);
         }
 #endif
+#ifdef DVGA
+        g_hDVGA = CreateFile("\\\\.\\DirectVGA", GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+        if (g_hDVGA == INVALID_HANDLE_VALUE) {
+            g_lpDVGA = GetDVGAAddress();
+            if (!g_lpDVGA) {
+                printf(("Could not open device DirectVGA (WinNT) or get DVGA address (Win9x).\n"));
+            }
+        } else {
+            if (!ReadFile(g_hDVGA, &g_lpDVGA, sizeof(LPBYTE), &dwBytesRead, NULL)) {
+                printf(("Error %d: Could not map framebuffer.\n", GetLastError()));
+                CloseHandle(g_hDVGA);
+                g_hDVGA = INVALID_HANDLE_VALUE;
+            }
+        }
+#endif
     } else if (fdwReason == DLL_PROCESS_DETACH) {
+#ifdef DVGA
+        g_lpDVGA = NULL;
+        if (g_hDVGA != INVALID_HANDLE_VALUE) {
+            CloseHandle(g_hDVGA);
+            g_hDVGA = INVALID_HANDLE_VALUE;
+        }
+#endif
         if (g_hRealDDraw) {
             FreeLibrary(g_hRealDDraw);
             g_hRealDDraw = NULL;

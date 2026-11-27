@@ -1,4 +1,5 @@
-cl /DNDEBUG /DRA95_FLIP /O2 /W3 /MD /LD /Feddraw.dll ddraw_wrapper.c dxguid.lib ddraw.def
+cl /DNDEBUG /DDVGA /DRA95_SKIP_CHECK /DNO_VIDEOMEMORY /O2 /W3 /MD /LD /Feddraw.dll ddraw_wrapper.c ..\dvga\dvga9x.c dxguid.lib ddraw.def
 del ddraw_wrapper.obj
+del dvga9x.obj
 del ddraw.exp
 del ddraw.lib
