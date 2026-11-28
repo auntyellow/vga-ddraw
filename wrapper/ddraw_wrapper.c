@@ -77,10 +77,6 @@ void dump_bool(LPSTR szb, LPBOOL lpb) {
 
 #endif
 
-#if defined(RA95_FLIP) && defined(RA95_BLTFAST)
-#error "remove RA95_FLIP or RA95_BLTFAST"
-#endif
-
 static HMODULE g_hRealDDraw = NULL;
 
 typedef HRESULT (WINAPI *DirectDrawCreate_t)(LPGUID, LPDIRECTDRAW *, IUnknown *);
@@ -329,9 +325,9 @@ HRESULT STDMETHODCALLTYPE DD_CreateSurface(WrappedDirectDraw *This, LPDDSURFACED
     }
     real = NULL;
     bAttach = FALSE;
-#if defined(RA95_FLIP) || defined(RA95_BLTFAST)
+#if defined(UNLOCK_FLIP) || defined(UNLOCK_BLTFAST)
     if (!This->bNormal && (ddsd.dwFlags & DDSD_CAPS) && (ddsd.ddsCaps.dwCaps & DDSCAPS_PRIMARYSURFACE) && !(ddsd.ddsCaps.dwCaps & (DDSCAPS_FLIP | DDSCAPS_COMPLEX))) {
-#ifdef RA95_FLIP
+#ifdef UNLOCK_FLIP
         ddsd.dwFlags |= DDSD_BACKBUFFERCOUNT;
         ddsd.dwBackBufferCount = 1;
         ddsd.ddsCaps.dwCaps |= DDSCAPS_FLIP | DDSCAPS_COMPLEX;
@@ -339,7 +335,7 @@ HRESULT STDMETHODCALLTYPE DD_CreateSurface(WrappedDirectDraw *This, LPDDSURFACED
         bAttach = TRUE;
     }
 #endif
-#ifdef NO_VIDEOMEMORY
+#ifdef NFS3_NO_VIDEOMEMORY
     ddsd.ddsCaps.dwCaps &= ~DDSCAPS_VIDEOMEMORY;
 #endif
     hr = This->real->lpVtbl->CreateSurface(This->real, &ddsd, &real, iu);
@@ -360,18 +356,17 @@ HRESULT STDMETHODCALLTYPE DD_CreateSurface(WrappedDirectDraw *This, LPDDSURFACED
     attached = NULL;
     if (bAttach) {
         UNREFERENCED_PARAMETER(ddsCaps);
-#ifdef RA95_FLIP
+#ifdef UNLOCK_FLIP
         ZeroMemory(&ddsCaps, sizeof(ddsCaps));
         ddsCaps.dwCaps = DDSCAPS_BACKBUFFER;
         hr = real->lpVtbl->GetAttachedSurface(real, &ddsCaps, &attached);
         printf(("DD_CreateSurface: GetAttachedSurface returned 0x%08lX (use Flip), attached=0x%p\n", hr, attached));
-#endif
-#ifdef RA95_BLTFAST
+#elif defined(UNLOCK_BLTFAST)
         if ((ddsd.dwFlags & (DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT)) != (DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT)) {
             printf(("DD_CreateSurface: flags returned by GetSurfaceDesc doesn't contain DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT (ignored)\n"));
-#ifndef NDEBUG
+    #ifndef NDEBUG
             dump_ddsd(ddsd.dwFlags);
-#endif
+    #endif
         } else {
             ddsd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
             ddsd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;
@@ -842,13 +837,11 @@ HRESULT STDMETHODCALLTYPE Surf_GetCaps(WrappedSurface *This, LPDDSCAPS caps)
 #endif
     // clear DDSCAPS_SYSTEMMEMORY can cheat ra95
     // see https://github.com/electronicarts/CnC_Red_Alert/blob/main/CODE/STARTUP.CPP#L485
-#ifdef RA95_SKIP_CHECK
+#ifdef RA95_NO_SYSTEMMEMORY
     if (caps->dwCaps & DDSCAPS_PRIMARYSURFACE) {
-#else
-    if (This->attached) {
-#endif
         caps->dwCaps &= ~DDSCAPS_SYSTEMMEMORY;
     }
+#endif
     printf(("Surf_GetCaps returned 0x%08lX\n", hr));
     return hr;
 }
@@ -959,13 +952,13 @@ HRESULT STDMETHODCALLTYPE Surf_Lock(WrappedSurface *This, LPRECT lpRect, LPDDSUR
     dump_rect(szRect, lpRect);
     printf(("Surf_Lock: this=0x%p rect=%s desc=0x%p flags=0x%08lX event=0x%p\n", This, szRect, lpddsd, dwFlags, hEvent));
     if ((This->ddsd.ddsCaps.dwCaps & DDSCAPS_PRIMARYSURFACE) && g_lpDVGA) {
-        printf(("Surf_Lock: use DirectVGA surface"));
         *lpddsd = This->ddsd;
         if (lpRect) {
             lpddsd->lpSurface = (LPBYTE) g_lpDVGA + lpRect->top*lpddsd->lPitch + lpRect->left*(lpddsd->ddpfPixelFormat.dwRGBBitCount/8);
         } else {
             lpddsd->lpSurface = g_lpDVGA;
         }
+        printf(("Surf_Lock: use DirectVGA surface, surface=0x%p\n", lpddsd->lpSurface));
         return S_OK;
     }
     if (This->attached) {
@@ -1024,30 +1017,27 @@ HRESULT STDMETHODCALLTYPE Surf_SetPalette(WrappedSurface *This, WrappedPalette *
     return hr;
 }
 
-HRESULT STDMETHODCALLTYPE Surf_Unlock(WrappedSurface *This, LPRECT lpRect)
+HRESULT STDMETHODCALLTYPE Surf_Unlock(WrappedSurface *This, LPVOID lpSurfaceData)
 {
     HRESULT hr, hr2;
-    char szRect[RECT_STRLEN];
-    dump_rect(szRect, lpRect);
-    printf(("Surf_Unlock: this=0x%p rect=%s\n", This, szRect));
+    printf(("Surf_Unlock: this=0x%p surface=0x%p\n", This, lpSurfaceData));
     if ((This->ddsd.ddsCaps.dwCaps & DDSCAPS_PRIMARYSURFACE) && g_lpDVGA) {
-        printf(("Surf_Unlock: use DirectVGA surface"));
+        printf(("Surf_Unlock: use DirectVGA surface\n"));
         return S_OK;
     }
     if (This->attached) {
-        hr = This->attached->lpVtbl->Unlock(This->attached, lpRect);
+        hr = This->attached->lpVtbl->Unlock(This->attached, lpSurfaceData);
         UNREFERENCED_PARAMETER(hr2);
-#ifdef RA95_FLIP
+#ifdef UNLOCK_FLIP
         hr2 = This->real->lpVtbl->Flip(This->real, NULL, DDFLIP_WAIT);
         printf(("Surf_Unlock: Flip returned 0x%08lX\n", hr2));
-#endif
-#ifdef RA95_BLTFAST
+#elif defined(UNLOCK_BLTFAST)
         hr2 = This->real->lpVtbl->BltFast(This->real, 0, 0, This->attached, NULL, DDBLTFAST_WAIT | DDBLTFAST_NOCOLORKEY);
         printf(("Surf_Unlock: BltFast returned 0x%08lX\n", hr2));
 #endif
         printf(("Surf_Unlock: attached=0x%p result=0x%08lX\n", This->attached, hr));
     } else {
-        hr = This->real->lpVtbl->Unlock(This->real, lpRect);
+        hr = This->real->lpVtbl->Unlock(This->real, lpSurfaceData);
         printf(("Surf_Unlock: real=0x%p result=0x%08lX\n", This->real, hr));
     }
     return hr;
@@ -1446,7 +1436,6 @@ HRESULT WINAPI DirectDrawEnumerateA(LPDDENUMCALLBACKA lpCallback, LPVOID lpConte
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
 {
     OSVERSIONINFO osvi;
-    DWORD dwBytesRead;
     printf(("DllMain: reason=%lu hinst=0x%p\n", fdwReason, hinstDLL));
 
     if (fdwReason == DLL_PROCESS_ATTACH) {
@@ -1460,7 +1449,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
             // g_fdDebug = _fileno(g_fpDebug);
         }
 #endif
-#ifdef DVGA
+#ifdef DIRECT_VGA
         g_hDVGA = CreateFile("\\\\.\\DirectVGA", GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
         if (g_hDVGA == INVALID_HANDLE_VALUE) {
             g_lpDVGA = GetDVGAAddress();
@@ -1468,6 +1457,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
                 printf(("Could not open device DirectVGA (WinNT) or get DVGA address (Win9x).\n"));
             }
         } else {
+            DWORD dwBytesRead;
             if (!ReadFile(g_hDVGA, &g_lpDVGA, sizeof(LPBYTE), &dwBytesRead, NULL)) {
                 printf(("Error %d: Could not map framebuffer.\n", GetLastError()));
                 CloseHandle(g_hDVGA);
@@ -1476,7 +1466,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         }
 #endif
     } else if (fdwReason == DLL_PROCESS_DETACH) {
-#ifdef DVGA
+#ifdef DIRECT_VGA
         g_lpDVGA = NULL;
         if (g_hDVGA != INVALID_HANDLE_VALUE) {
             CloseHandle(g_hDVGA);

@@ -2,12 +2,16 @@
 #include <windows.h>
 #include <ddraw.h>
 
+#define PITCH(x) ((x + 3) & ~3)
 #define BMP_WIDTH 64
 #define BMP_HEIGHT 64
-#define BMP_PITCH ((BMP_WIDTH*3 + 3) & ~3)
+#define BMP_PITCH PITCH(BMP_WIDTH*3)
 #define SCREEN_WIDTH 640
 #define SCREEN_HEIGHT 480
 #define TEST_BPP 8
+#define XPITCH (TEST_BPP/8)
+#define IMG_PITCH PITCH(BMP_WIDTH*XPITCH)
+// #define SCREEN_PITCH PITCH(SCREEN_WIDTH*XPITCH)
 #define _256_TO_6(x) (((x) + 25)/51)
 
 void DbgPrint(const char *format, ...) {
@@ -62,18 +66,18 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   BITMAPFILEHEADER bmfh;
   BITMAPINFOHEADER bmih;
   BYTE bmBits[BMP_HEIGHT*BMP_PITCH];
-  LPBYTE src, dst, lpSurfaceImage;
+  BYTE imgBits[BMP_HEIGHT*IMG_PITCH];
+  LPBYTE src, dst;
   MSG msg;
   HRESULT hr;
   DDSURFACEDESC ddsd;
-#ifdef DDS_FLIP
+#ifdef TEST_FLIP
   DDSCAPS ddsCaps;
 #endif
   LPDIRECTDRAW lpDD;
   LPDIRECTDRAWSURFACE lpPrimary, lpBackBuffer, lpImage;
   LPDIRECTDRAWPALETTE lpPalette;
   // RECT rect;
-  LONG lPitchImage;
   int i, x, y, dx, dy;
   /*
   HBITMAP hBmp, hOldBmp;
@@ -148,7 +152,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   lpPrimary = NULL;
   ZeroMemory(&ddsd, sizeof(ddsd));
   ddsd.dwSize = sizeof(ddsd);
-#ifdef DDS_FLIP
+#ifdef TEST_FLIP
   ddsd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
   ddsd.dwBackBufferCount = 1;
   ddsd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
@@ -162,7 +166,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     return CleanUp(1, hInst, hwnd, lpDD, NULL, NULL, NULL, NULL);
   }
 
-#ifdef DDS_FLIP
+#ifdef TEST_FLIP
   lpBackBuffer = NULL;
   ZeroMemory(&ddsCaps, sizeof(ddsCaps));
   ddsCaps.dwCaps = DDSCAPS_BACKBUFFER;
@@ -226,7 +230,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     DbgPrint("SetPalette (Primary) Failed, error = 0x%08lX", hr);
     return CleanUp(1, hInst, hwnd, lpDD, lpPrimary, lpBackBuffer, NULL, lpPalette);
   }
-#ifdef DDS_FLIP
+#ifdef TEST_FLIP
   hr = IDirectDrawSurface_SetPalette(lpBackBuffer, lpPalette);
   if (FAILED(hr)) {
     DbgPrint("SetPalette (BackBuffer) Failed, error = 0x%08lX", hr);
@@ -271,19 +275,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   */
 
   // Method 2: Copy Memory
-  ZeroMemory(&ddsd, sizeof(ddsd));
-  ddsd.dwSize = sizeof(ddsd);
-  hr = IDirectDrawSurface_Lock(lpImage, NULL, &ddsd, DDLOCK_SURFACEMEMORYPTR | DDLOCK_WAIT, NULL);
-  if (FAILED(hr)) {
-    DbgPrint("Lock Failed, error = 0x%08lX", hr);
-    return CleanUp(1, hInst, hwnd, lpDD, lpPrimary, lpBackBuffer, lpImage, lpPalette);
-  }
-
-  lpSurfaceImage = (LPBYTE) ddsd.lpSurface;
-  lPitchImage = ddsd.lPitch;
   for (y = 0; y < BMP_HEIGHT; y ++) {
     src = bmBits + (BMP_HEIGHT - 1 - y)*BMP_PITCH;
-    dst = lpSurfaceImage + y*lPitchImage;
+    dst = imgBits + y*IMG_PITCH;
     for (x = 0; x < BMP_WIDTH; x ++) {
 #if TEST_BPP == 8
       dst[0] = _256_TO_6(src[2])*36 + _256_TO_6(src[1])*6 + _256_TO_6(src[0]);
@@ -309,8 +303,17 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
       src += 3;
     }
   }
-
-  IDirectDrawSurface_Unlock(lpImage, NULL);
+#ifdef TEST_BLTFAST
+  ZeroMemory(&ddsd, sizeof(ddsd));
+  ddsd.dwSize = sizeof(ddsd);
+  hr = IDirectDrawSurface_Lock(lpImage, NULL, &ddsd, DDLOCK_SURFACEMEMORYPTR | DDLOCK_WAIT, NULL);
+  if (FAILED(hr)) {
+    DbgPrint("Lock Failed, error = 0x%08lX", hr);
+    return CleanUp(1, hInst, hwnd, lpDD, lpPrimary, lpBackBuffer, lpImage, lpPalette);
+  }
+  memcpy(ddsd.lpSurface, imgBits, sizeof(imgBits));
+  IDirectDrawSurface_Unlock(lpImage, ddsd.lpSurface);
+#endif
 
   x = 0;
   y = 0;
@@ -337,8 +340,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     }
     // DbgPrint("Position: (%d, %d)\n", x, y);
     // Render
-    // IDirectDrawSurface_BltFast(lpBackBuffer, x, y, lpImage, NULL, DDBLTFAST_WAIT);
-
+#ifdef TEST_BLTFAST
+    IDirectDrawSurface_BltFast(lpBackBuffer, x, y, lpImage, NULL, DDBLTFAST_WAIT);
+#else
     // Write into BackBuffer Directly
     ZeroMemory(&ddsd, sizeof(ddsd));
     ddsd.dwSize = sizeof(ddsd);
@@ -358,18 +362,17 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     }
     for (i = 0; i < BMP_HEIGHT; i ++) {
       // for Lock(..., &rect, ...)
-      // memcpy((LPBYTE) ddsd.lpSurface + i*ddsd.lPitch, lpSurfaceImage + i*lPitchImage, lPitchImage);
+      // memcpy((LPBYTE) ddsd.lpSurface + i*ddsd.lPitch, imgBits + i*IMG_PITCH, IMG_PITCH);
       // for Lock(..., NULL, ...)
-      memcpy((LPBYTE) ddsd.lpSurface + (y + i)*ddsd.lPitch + x*(TEST_BPP/8), lpSurfaceImage + i*lPitchImage, lPitchImage);
+      memcpy((LPBYTE) ddsd.lpSurface + (y + i)*ddsd.lPitch + x*XPITCH, imgBits + i*IMG_PITCH, IMG_PITCH);
     }
-    // Unlock(lpBackBuffer, &rect) returns DDERR_NOTLOCKED
-    hr = IDirectDrawSurface_Unlock(lpBackBuffer, NULL);
+    hr = IDirectDrawSurface_Unlock(lpBackBuffer, ddsd.lpSurface);
     if (FAILED(hr)) {
       DbgPrint("Unlock Failed, error = 0x%08lX", hr);
       return CleanUp(1, hInst, hwnd, lpDD, lpPrimary, lpBackBuffer, lpImage, lpPalette);
     }
-
-#ifdef DDS_FLIP
+#endif
+#ifdef TEST_FLIP
     hr = IDirectDrawSurface_Flip(lpPrimary, NULL, DDFLIP_WAIT);
     if (FAILED(hr)) {
       DbgPrint("Flip Failed, error = 0x%08lX", hr);
@@ -378,8 +381,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
 #endif
     Sleep(10);
   }
-
-  IDirectDrawSurface_Unlock(lpImage, NULL);
 
   // Reset Cursor
   ClipCursor(NULL);
