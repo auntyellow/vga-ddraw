@@ -49,7 +49,7 @@ Notes:
 ### WinNT
 
 - Under Windows 7 / Vista / XP / 2000 / ReactOS, run `install.bat` to install DirectVGA (`dvga.sys`) and DirectPalette (`dpal.sys`) drivers.
-- Under Windows NT 4.0 / 3.51, move `install.bat` into `nt351` folder and run it.
+- Under Windows NT 4.0 / 3.51, move `install.bat` and `sc.exe` into `nt351` folder and run it.
 - Under Windows NT 3.51, copy `msvcrt.dll` from [Windows NT 4.0](https://winworldpc.com/product/windows-nt-40/40) into `system32` folder. In the Control Panel, set the display mode to match the game, then restart computer and launch the game (see [this issue](https://github.com/auntyellow/vga-ddraw/issues/1)).
 - Put `ddraw.dll` into the same folder as the game executable file, or backup and overwrite system's `ddraw.dll`.
 
@@ -87,7 +87,7 @@ Why choose `cnc-ddraw` 1.3.4.0?
 - Install [DDK 5.1.2600.1106](https://winworldpc.com/product/windows-sdk-ddk/xp-nt-51) into `C:\WINDDK\2600.1106`
 - Run `dvga\makefile.bat`
 
-### NT 3.51 / 4.0 Drivers
+### NT 4.0 / 3.51 Drivers
 
 - Install [MSVC 2.1](https://winworldpc.com/product/visual-c/2x) into `C:\MSVC20`
 - Install [DDK 3.51.1057.1](https://winworldpc.com/product/windows-sdk-ddk/nt-3x) into `C:\DDK`
