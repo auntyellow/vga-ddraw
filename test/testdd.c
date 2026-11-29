@@ -182,10 +182,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   lpImage = NULL;
   ZeroMemory(&ddsd, sizeof(ddsd));
   ddsd.dwSize = sizeof(ddsd);
-  ddsd.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH;
+  hr = IDirectDrawSurface_GetSurfaceDesc(lpPrimary, &ddsd);
+  if (FAILED(hr)) {
+    DbgPrint("GetSurfaceDesc Failed, error = 0x%08lX", hr);
+    return CleanUp(1, hInst, hwnd, lpDD, lpPrimary, lpBackBuffer, NULL, NULL);
+  }
+  ddsd.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT;
   ddsd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;
-  ddsd.dwWidth = BMP_WIDTH;
   ddsd.dwHeight = BMP_HEIGHT;
+  ddsd.dwWidth = BMP_WIDTH;
   hr = IDirectDraw_CreateSurface(lpDD, &ddsd, &lpImage, NULL);
   if (FAILED(hr)) {
     DbgPrint("CreateSurface (Image) Failed, error = 0x%08lX", hr);

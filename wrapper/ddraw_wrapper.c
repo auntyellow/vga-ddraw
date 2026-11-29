@@ -84,7 +84,9 @@ typedef HRESULT (WINAPI *DirectDrawEnumerateA_t)(LPDDENUMCALLBACKA, LPVOID);
 
 static DirectDrawCreate_t pReal_DirectDrawCreate = NULL;
 static DirectDrawEnumerateA_t pReal_DirectDrawEnumerateA = NULL;
+#ifdef DIRECT_VGA
 static HANDLE g_hDVGA = INVALID_HANDLE_VALUE;
+#endif
 static LPVOID g_lpDVGA = NULL;
 
 extern LPVOID GetDVGAAddress(void);
@@ -310,7 +312,7 @@ HRESULT STDMETHODCALLTYPE DD_CreateSurface(WrappedDirectDraw *This, LPDDSURFACED
     LPDIRECTDRAWSURFACE real, attached;
     HRESULT hr;
     BOOL bAttach;
-    DDSURFACEDESC ddsd;
+    DDSURFACEDESC ddsd, ddsdAttached;
     DDSCAPS ddsCaps;
 
     printf(("DD_CreateSurface: this=0x%p desc=0x%p out_wrapped=0x%p\n", This, lpddsd, ppSurf));
@@ -356,22 +358,27 @@ HRESULT STDMETHODCALLTYPE DD_CreateSurface(WrappedDirectDraw *This, LPDDSURFACED
     attached = NULL;
     if (bAttach) {
         UNREFERENCED_PARAMETER(ddsCaps);
+        UNREFERENCED_PARAMETER(ddsdAttached);
 #ifdef UNLOCK_FLIP
         ZeroMemory(&ddsCaps, sizeof(ddsCaps));
         ddsCaps.dwCaps = DDSCAPS_BACKBUFFER;
         hr = real->lpVtbl->GetAttachedSurface(real, &ddsCaps, &attached);
         printf(("DD_CreateSurface: GetAttachedSurface returned 0x%08lX (use Flip), attached=0x%p\n", hr, attached));
 #elif defined(UNLOCK_BLTFAST)
-        if ((ddsd.dwFlags & (DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT)) != (DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT)) {
-            printf(("DD_CreateSurface: flags returned by GetSurfaceDesc doesn't contain DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT (ignored)\n"));
+        if ((ddsd.dwFlags & (DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT)) != (DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT)) {
+            printf(("DD_CreateSurface: flags returned by GetSurfaceDesc doesn't contain DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT (ignored)\n"));
     #ifndef NDEBUG
             dump_ddsd(ddsd.dwFlags);
     #endif
         } else {
-            ddsd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
-            ddsd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;
-            ddsd.dwBackBufferCount = 0;
-            hr = This->real->lpVtbl->CreateSurface(This->real, &ddsd, &attached, NULL);
+            ZeroMemory(&ddsdAttached, sizeof(ddsdAttached));
+            ddsdAttached.dwSize = sizeof(ddsdAttached);
+            ddsdAttached.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT;
+            ddsdAttached.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;
+            ddsdAttached.dwHeight = ddsd.dwHeight;
+            ddsdAttached.dwWidth = ddsd.dwWidth;
+            ddsdAttached.ddpfPixelFormat = ddsd.ddpfPixelFormat;
+            hr = This->real->lpVtbl->CreateSurface(This->real, &ddsdAttached, &attached, NULL);
             printf(("DD_CreateSurface: CreateSurface (attached) returned 0x%08lX (use BltFast), attached=0x%p\n", hr, attached));
         }
 #endif
