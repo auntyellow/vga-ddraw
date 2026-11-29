@@ -56,14 +56,15 @@ Notes:
 ### Win9x
 
 - **vga-ddraw** includes the built-in DirectVGA and DirectPalette for Win9x (won't be loaded if WinNT is detected), so no additional driver installation is required.
-- Most games rely on DirectSound, so we need to rename vga-ddraw's `ddraw.dll` to `vdraw.dll` and modify the Import Directory of the game executable file using [CFF Explorer](https://ntcore.com/explorer-suite/).<sup> [1,2]</sup>
-- If the game still loads system's `ddraw.dll` like [NFS3](http://www.chess-wizard.com/minigames/minigame_nfs3demo.htm), we need to rename system's `ddraw.dll` to `ddra0.dll` and modify the Import Directory of `dsound.dll`, and place vga-ddraw's `ddraw.dll` into `system` folder.<sup> [2]</sup>
+- Most games rely on DirectSound, so we need to rename vga-ddraw's `ddraw.dll` to `vdraw.dll` and modify the Import Directory of the game executable file using [CFF Explorer](https://ntcore.com/explorer-suite/).<sup> [1]</sup>
+- If the game still loads system's `ddraw.dll` like [NFS3](http://www.chess-wizard.com/minigames/minigame_nfs3demo.htm), we need to rename system's `ddraw.dll` to `ddra0.dll` and modify the Import Directory of `dsound.dll`, and place vga-ddraw's `ddraw.dll` into `system` folder.
+- If the game loads `ddraw.dll` by `LoadLibrary` (like StarCraft) under Windows 95, we need to use `ddraw.dll` under `win95` folder.<sup> [2]</sup>
 - Under Windows 95, copy `msvcrt.dll` from Windows NT 4.0 into `system` folder.
 
 Notes
 
 1. Win9x's `dsound.dll` relies on `VidMem*` functions in `ddraw.dll`, so replacing system's `ddraw.dll` will block `dsound.dll`'s loading.
-2. If the game loads `ddraw.dll` by `LoadLibrary` (like StarCraft) under Windows 95, `LoadLibrary` raises ERROR_DLL_INIT_FAILED (1114) because MinGW generates TLS (thread local storage) directory in DLL. To avoid this, `ddraw.dll` should be built by a very old version of MinGW such as tdm-mingw-1.8. See [Microsoft KB118816](https://ftp.zx.net.nz/pub/Patches/ftp.microsoft.com/MISC/KB/en-us/118/816.HTM) for more details.
+2. See [Microsoft KB118816](https://ftp.zx.net.nz/pub/Patches/ftp.microsoft.com/MISC/KB/en-us/118/816.HTM) for more details.
 
 ## Changes from `cnc-ddraw`
 
@@ -74,6 +75,7 @@ Notes
 - Improves compatibility for Windows 95, NT 3.51 and NT 4.0.
 - Supports DirectDraw 5.0 (IDirectDraw2 and IDirectDrawSurface3).
 - Adds the built-in DirectVGA and DirectPalette for Win9x.
+- `beginTimePeriod` can be disabled to avoid sound echoes.
 
 Why choose `cnc-ddraw` 1.3.4.0?
 
