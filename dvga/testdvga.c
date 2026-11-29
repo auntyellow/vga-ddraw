@@ -44,7 +44,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   int x, y, dx, dy, i;
   BYTE bmBits[BMP_HEIGHT*BMP_PITCH];
   BYTE data[BMP_HEIGHT][IMG_PITCH];
-  DWORD bytesRead, bytesWritten;
+  DWORD bytesRead;
   LPBYTE src, dst, lpDVGA, lp;
   DEVMODE devMode;
   MSG msg;
@@ -188,6 +188,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     // DbgPrint("Warning %d: Could not open device \\\\.\\DirectPalette.\n", GetLastError());
     WritePalette(pLogPal->palPalEntry, pLogPal->palNumEntries);
   } else {
+    DWORD bytesWritten;
     if (WriteFile(hDPal, pLogPal->palPalEntry, pLogPal->palNumEntries*4, &bytesWritten, NULL)) {
       // DbgPrint("Wrote %d bytes into VGA palette\n", written);
     } else {
