@@ -134,7 +134,7 @@ typedef struct WrappedSurface {
     LONG ref;
 } WrappedSurface;
 
-WrappedSurface *WRAP_Surface(LPDIRECTDRAWSURFACE real, LPDIRECTDRAWSURFACE attached, WrappedDirectDraw *lpWrappedDD);
+WrappedSurface *WRAP_Surface(LPDIRECTDRAWSURFACE real, LPDIRECTDRAWSURFACE attached, WrappedDirectDraw *lpWrappedDD, BOOL bDDSurface3);
 
 typedef struct WrappedPalette {
     IDirectDrawPaletteVtbl *lpVtbl;
@@ -384,7 +384,7 @@ HRESULT STDMETHODCALLTYPE DD_CreateSurface(WrappedDirectDraw *This, LPDDSURFACED
 #endif
     }
 
-    *ppSurf = WRAP_Surface(real, attached, This);
+    *ppSurf = WRAP_Surface(real, attached, This, FALSE);
     (*ppSurf)->ddsd = ddsd;
     printf(("DD_CreateSurface: returned wrapped=0x%p, lpSurface=0x%p\n", *ppSurf, lpddsd->lpSurface));
     return S_OK;
@@ -451,7 +451,7 @@ HRESULT STDMETHODCALLTYPE DD_DuplicateSurface(WrappedDirectDraw *This, WrappedSu
         printf(("DD_DuplicateSurface returned 0x%08lX\n", hr));
         return hr;
     }
-    *ppSurf = WRAP_Surface(real, NULL, This);
+    *ppSurf = WRAP_Surface(real, NULL, This, FALSE);
     printf(("DD_DuplicateSurface: returned wrapped=0x%p\n", *ppSurf));
     return S_OK;
 }
@@ -516,7 +516,7 @@ HRESULT STDMETHODCALLTYPE DD_GetGDISurface(WrappedDirectDraw *This, WrappedSurfa
         return hr;
     }
     // TODO: ppSurf is primary, so should init attached and ddsd like DD_CreateSurface
-    *ppSurf = WRAP_Surface(real, NULL, This);
+    *ppSurf = WRAP_Surface(real, NULL, This, FALSE);
     printf(("DD_GetGDISurface: returned wrapped=0x%p\n", *ppSurf));
     return S_OK;
 }
@@ -695,12 +695,17 @@ HRESULT STDMETHODCALLTYPE Surf_QueryInterface(WrappedSurface *This, REFIID riid,
     LONG nRef = This->real->lpVtbl->Release(This->real);
     printf(("Surf_QueryInterface: real_ref=%ld, wrapped_ref=%ld\n", This, nRef, This->ref));
     */
-    if (SUCCEEDED(hr) && (IsEqualIID(riid, &IID_IDirectDrawSurface2) || IsEqualIID(riid, &IID_IDirectDrawSurface3))) {
+    printf(("Surf_QueryInterface returned 0x%08lX\n", hr));
+    if (IsEqualIID(riid, &IID_IDirectDrawSurface2) || IsEqualIID(riid, &IID_IDirectDrawSurface3)) {
         WrappedSurface *pWrapped;
         if (This->attached) {
             This->attached->lpVtbl->AddRef(This->attached);
         }
-        pWrapped = WRAP_Surface((LPDIRECTDRAWSURFACE) *ppvObj, This->attached, This->lpWrappedDD);
+        if (FAILED(hr)) {
+            *ppvObj = This;
+            hr = S_OK;
+        }
+        pWrapped = WRAP_Surface((LPDIRECTDRAWSURFACE) *ppvObj, This->attached, This->lpWrappedDD, *ppvObj != This);
         pWrapped->ddsd = This->ddsd;
         // This can fix ref deviation in cnc-ddraw 1.3.8.0
         // InterlockedIncrement(&This->ref);
@@ -820,7 +825,7 @@ HRESULT STDMETHODCALLTYPE Surf_GetAttachedSurface(WrappedSurface *This, LPDDSCAP
         printf(("Surf_GetAttachedSurface returned 0x%08lX\n", hr));
         return hr;
     }
-    *ppSurf = WRAP_Surface(real, NULL, This->lpWrappedDD);
+    *ppSurf = WRAP_Surface(real, NULL, This->lpWrappedDD, FALSE);
     printf(("Surf_GetAttachedSurface: returned wrapped=0x%p\n", *ppSurf));
     return S_OK;
 }
@@ -1103,7 +1108,13 @@ HRESULT STDMETHODCALLTYPE Surf_SetSurfaceDesc(WrappedSurface *This, LPDDSURFACED
     return hr;
 }
 
-WrappedSurface *WRAP_Surface(LPDIRECTDRAWSURFACE real, LPDIRECTDRAWSURFACE attached, WrappedDirectDraw *lpWrappedDD)
+HRESULT STDMETHODCALLTYPE Surf_SetSurfaceDesc_Mock(WrappedSurface *This, LPDDSURFACEDESC lpddsd, DWORD dwFlags)
+{
+    printf(("Surf_SetSurfaceDesc: this=0x%p desc=0x%p flag=0x%08lX\n", This, lpddsd, dwFlags));
+    return S_OK;
+}
+
+WrappedSurface *WRAP_Surface(LPDIRECTDRAWSURFACE real, LPDIRECTDRAWSURFACE attached, WrappedDirectDraw *lpWrappedDD, BOOL bDDSurface3)
 {
     WrappedSurface *w;
     IDirectDrawSurfaceVtbl *lpVtbl;
@@ -1162,7 +1173,7 @@ WrappedSurface *WRAP_Surface(LPDIRECTDRAWSURFACE real, LPDIRECTDRAWSURFACE attac
     ((IDirectDrawSurface2Vtbl *) lpVtbl)->GetDDInterface = (HRESULT (STDMETHODCALLTYPE *)(LPDIRECTDRAWSURFACE2, LPVOID *)) Surf_GetDDInterface;
     ((IDirectDrawSurface2Vtbl *) lpVtbl)->PageLock = (HRESULT (STDMETHODCALLTYPE *)(LPDIRECTDRAWSURFACE2, DWORD)) Surf_PageLock;
     ((IDirectDrawSurface2Vtbl *) lpVtbl)->PageUnlock = (HRESULT (STDMETHODCALLTYPE *)(LPDIRECTDRAWSURFACE2, DWORD)) Surf_PageUnlock;
-    ((IDirectDrawSurface3Vtbl *) lpVtbl)->SetSurfaceDesc = (HRESULT (STDMETHODCALLTYPE *)(LPDIRECTDRAWSURFACE3, LPDDSURFACEDESC, DWORD)) Surf_SetSurfaceDesc;
+    ((IDirectDrawSurface3Vtbl *) lpVtbl)->SetSurfaceDesc = (HRESULT (STDMETHODCALLTYPE *)(LPDIRECTDRAWSURFACE3, LPDDSURFACEDESC, DWORD)) (bDDSurface3 ? Surf_SetSurfaceDesc : Surf_SetSurfaceDesc_Mock);
 
     w->lpVtbl = lpVtbl;
     w->real = real;
@@ -1450,7 +1461,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         osvi.dwOSVersionInfoSize = sizeof(OSVERSIONINFO);
         GetVersionEx(&osvi);
 #ifndef NDEBUG
-        if (osvi.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS) {
+        if (osvi.dwMajorVersion < 5) {
             g_fpDebug = fopen("ddraw_wrapper.log", "wt");
             // enable g_fdDebug for hard lockup
             // g_fdDebug = _fileno(g_fpDebug);
@@ -1466,7 +1477,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         } else {
             DWORD dwBytesRead;
             if (!ReadFile(g_hDVGA, &g_lpDVGA, sizeof(LPBYTE), &dwBytesRead, NULL)) {
-                printf(("Error %d: Could not map framebuffer.\n", GetLastError()));
+                printf(("Error %ld: Could not map framebuffer.\n", GetLastError()));
                 CloseHandle(g_hDVGA);
                 g_hDVGA = INVALID_HANDLE_VALUE;
             }

@@ -159,7 +159,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     }
   } else {
     if (!ReadFile(hDVGA, &lpDVGA, sizeof(LPBYTE), &bytesRead, NULL)) {
-      DbgPrint("Error %d: Could not map framebuffer.\n", GetLastError());
+      DbgPrint("Error %ld: Could not map framebuffer.\n", GetLastError());
       CloseHandle(hDVGA);
       DestroyWindow(hwnd);
       return 1;
