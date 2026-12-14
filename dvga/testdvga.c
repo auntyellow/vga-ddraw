@@ -117,7 +117,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   ZeroMemory(&devMode, sizeof(devMode));
   devMode.dmSize = sizeof(devMode);
   if (!EnumDisplaySettings(NULL, ENUM_CURRENT_SETTINGS, &devMode)) {
-    DbgPrint("Error %d: Could not get display mode.\n", GetLastError());
+    DbgPrint("Error %lu: Could not get display mode.\n", GetLastError());
     // ignore under Windows NT 3.51
   };
   devMode.dmPelsWidth = SCREEN_WIDTH;
@@ -126,7 +126,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   devMode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
   result = ChangeDisplaySettings(&devMode, CDS_FULLSCREEN);
   if (result != DISP_CHANGE_SUCCESSFUL) {
-    DbgPrint("Error %d: Could not change display mode.\n", result);
+    DbgPrint("Error %ld: Could not change display mode.\n", result);
     return 1;
   }
   // Windows NT 3.51 returns success but doesn't work. Should change manually and restart
@@ -139,12 +139,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   wc.hCursor = LoadCursor(NULL, IDC_ARROW);
   wc.lpszClassName = "DVGADemoWnd";
   if (RegisterClass(&wc) == 0) {
-    DbgPrint("Error %d: Could not register class \"DVGADemoWnd\".\n", GetLastError());
+    DbgPrint("Error %lu: Could not register class \"DVGADemoWnd\".\n", GetLastError());
     return 1;
   }
   hwnd = CreateWindow("DVGADemoWnd", "DVGA Demo", WS_POPUP | WS_VISIBLE, 0, 0, 0 /* SCREEN_WIDTH */, 0 /* SCREEN_HEIGHT */, NULL, NULL, hInst, NULL);
   if (!hwnd) {
-    DbgPrint("Error %d: Could not create window.\n", GetLastError());
+    DbgPrint("Error %lu: Could not create window.\n", GetLastError());
     return 1;
   }
   ShowWindow(hwnd, SW_SHOW);
@@ -159,7 +159,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     }
   } else {
     if (!ReadFile(hDVGA, &lpDVGA, sizeof(LPBYTE), &bytesRead, NULL)) {
-      DbgPrint("Error %ld: Could not map framebuffer.\n", GetLastError());
+      DbgPrint("Error %lu: Could not map framebuffer.\n", GetLastError());
       CloseHandle(hDVGA);
       DestroyWindow(hwnd);
       return 1;
@@ -185,14 +185,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
 
   hDPal = CreateFile("\\\\.\\DirectPalette", GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
   if (hDPal == INVALID_HANDLE_VALUE) {
-    // DbgPrint("Warning %d: Could not open device \\\\.\\DirectPalette.\n", GetLastError());
+    // DbgPrint("Warning %lu: Could not open device \\\\.\\DirectPalette.\n", GetLastError());
     WritePalette(pLogPal->palPalEntry, pLogPal->palNumEntries);
   } else {
     DWORD bytesWritten;
     if (WriteFile(hDPal, pLogPal->palPalEntry, pLogPal->palNumEntries*4, &bytesWritten, NULL)) {
-      // DbgPrint("Wrote %d bytes into VGA palette\n", written);
+      // DbgPrint("Wrote %lu bytes into VGA palette\n", written);
     } else {
-      DbgPrint("Error %d: Write palette failed\n", GetLastError());
+      DbgPrint("Error %lu: Write palette failed\n", GetLastError());
     }
     CloseHandle(hDPal);
   }
@@ -201,7 +201,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   if (osVerInfo.dwMajorVersion >= 5) {
     hPal = CreatePalette(pLogPal);
     if (hPal == NULL) {
-      DbgPrint("Error %d: CreatePalette failed.\n", GetLastError());
+      DbgPrint("Error %lu: CreatePalette failed.\n", GetLastError());
     } else {
       hdc = GetDC(NULL);
       SetSystemPaletteUse(hdc, SYSPAL_NOSTATIC256);
