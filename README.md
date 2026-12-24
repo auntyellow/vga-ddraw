@@ -111,7 +111,7 @@ For some games loading `ddraw.dll` by `LoadLibrary` (like StarCraft), this can a
 ### Tests
 
 - Install MSVC 6.0 (Visual Studio 6.0) or MinGW (`sudo apt install gcc-mingw-w64-i686`)
-- Run `dvga\maketest.bat`, `dvga9x\maketest.bat`, `test\makefile.bat` or `dvga/maketest.sh`, `dvga9x/maketest.sh`, `test/makefile.sh`
+- Run `dvga\maketest.bat`, `test\makefile.bat` or `dvga/maketest.sh`, `test/makefile.sh`
 
 ## ddraw-wrapper
 
