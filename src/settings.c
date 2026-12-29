@@ -48,7 +48,7 @@ void Settings_Load()
     // ddraw->vsync = GetBool("vsync", FALSE);
     ddraw->noactivateapp = GetBool("noactivateapp", FALSE);
     // ddraw->vhack = GetBool("vhack", FALSE);
-    // ddraw->accurateTimers = GetBool("accuratetimers", FALSE);
+    ddraw->accurateTimers = GetBool("accuratetimers", FALSE);
 
     WindowRect.right = GetInt("width", 0);
     WindowRect.bottom = GetInt("height", 0);
@@ -66,10 +66,8 @@ void Settings_Load()
     int maxTicks = GetInt("maxgameticks", 0);
     if (maxTicks > 0 && maxTicks <= 1000)
     {
-        /*
-        if (ddraw->accurateTimers)
-            ddraw->ticksLimiter.hTimer = CreateWaitableTimer(NULL, TRUE, NULL);
-        */
+        if (ddraw->accurateTimers && ddraw->pCreateWaitableTimerA)
+            ddraw->ticksLimiter.hTimer = ddraw->pCreateWaitableTimerA(NULL, TRUE, NULL);
 
         float len = 1000.0f / maxTicks;
         ddraw->ticksLimiter.tickLengthNs = len * 10000;
@@ -77,10 +75,8 @@ void Settings_Load()
     }
 
     //always using 60 fps for flip...
-    /*
-    if (ddraw->accurateTimers)
-        ddraw->flipLimiter.hTimer = CreateWaitableTimer(NULL, TRUE, NULL);
-    */
+    if (ddraw->accurateTimers && ddraw->pCreateWaitableTimerA)
+        ddraw->flipLimiter.hTimer = ddraw->pCreateWaitableTimerA(NULL, TRUE, NULL);
 
     float flipLen = 1000.0f / 60;
     ddraw->flipLimiter.tickLengthNs = flipLen * 10000;
@@ -93,20 +89,24 @@ void Settings_Load()
     if (!(ddraw->handlemouse = GetBool("handlemouse", TRUE)))
         ddraw->adjmouse = TRUE;
 
-    /*
-    if (GetBool("singlecpu", TRUE))
-    {
-        SetProcessAffinityMask(GetCurrentProcess(), 1);
+    HMODULE hKernel32 = GetModuleHandle("kernel32.dll");
+    if (hKernel32) {
+        typedef BOOL (WINAPI *SetProcessAffinityMask_t)(HANDLE, DWORD_PTR);
+        typedef BOOL (WINAPI *GetProcessAffinityMask_t)(HANDLE, PDWORD_PTR, PDWORD_PTR);
+        SetProcessAffinityMask_t pSetProcessAffinityMask = (SetProcessAffinityMask_t) GetProcAddress(hKernel32, "SetProcessAffinityMask");
+        GetProcessAffinityMask_t pGetProcessAffinityMask = (GetProcessAffinityMask_t) GetProcAddress(hKernel32, "GetProcessAffinityMask");
+        if (pSetProcessAffinityMask) {
+            if (GetBool("singlecpu", TRUE)) {
+                pSetProcessAffinityMask(GetCurrentProcess(), 1);
+            } else if (pGetProcessAffinityMask) {
+                DWORD systemAffinity;
+                DWORD procAffinity;
+                HANDLE proc = GetCurrentProcess();
+                if (pGetProcessAffinityMask(proc, &procAffinity, &systemAffinity))
+                    pSetProcessAffinityMask(proc, systemAffinity);
+            }
+        }
     }
-    else
-    {
-        DWORD systemAffinity;
-        DWORD procAffinity;
-        HANDLE proc = GetCurrentProcess();
-        if (GetProcessAffinityMask(proc, &procAffinity, &systemAffinity))
-            SetProcessAffinityMask(proc, systemAffinity);
-    }
-    */
 
     ddraw->render.bpp = GetInt("bpp", 32);
     if (ddraw->render.bpp != 16 && ddraw->render.bpp != 24 && ddraw->render.bpp != 32)

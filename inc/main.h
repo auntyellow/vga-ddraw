@@ -51,10 +51,15 @@ typedef struct SpeedLimiter
 {
     DWORD ticklength;
     LONGLONG tickLengthNs;
-    // HANDLE hTimer;
+    HANDLE hTimer;
     LARGE_INTEGER dueTime;
     BOOL useBltOrFlip;
 } SpeedLimiter;
+
+typedef BOOL (WINAPI *SwitchToThread_t)();
+typedef HANDLE (WINAPI *CreateWaitableTimerA_t)(LPSECURITY_ATTRIBUTES, BOOL, LPCSTR);
+typedef BOOL (WINAPI *SetWaitableTimer_t)(HANDLE, const LARGE_INTEGER *, LONG, PTIMERAPCROUTINE, LPVOID, BOOL);
+typedef BOOL (WINAPI *CancelWaitableTimer_t)(HANDLE);
 
 typedef struct IDirectDrawImpl
 {
@@ -129,11 +134,15 @@ typedef struct IDirectDrawImpl
     LONG minimized;
     BOOL altenter;
     BOOL hidecursor;
-    // BOOL accurateTimers;
+    BOOL accurateTimers;
     SpeedLimiter ticksLimiter;
     SpeedLimiter flipLimiter;
     SpeedLimiter fpsLimiter;
-    
+
+    SwitchToThread_t pSwitchToThread;
+    CreateWaitableTimerA_t pCreateWaitableTimerA;
+    SetWaitableTimer_t pSetWaitableTimer;
+    CancelWaitableTimer_t pCancelWaitableTimer;
 } IDirectDrawImpl;
 
 typedef struct IDirectDrawImplVtbl IDirectDrawImplVtbl;

@@ -207,7 +207,7 @@ void DriverUnload(PDRIVER_OBJECT DriverObject) {
 }
 
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
-  ULONG i, bus, slot, bytesRead, quadPart;
+  ULONG i, bus, slot, maxFunc, func, bytesRead, bar0;
   PCI_COMMON_CONFIG pciConfig;
   UNICODE_STRING deviceName, symlinkName;
   PDEVICE_OBJECT deviceObject;
@@ -240,17 +240,28 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
       if (bytesRead == 0 || pciConfig.VendorID == 0xFFFF) {
         continue;
       }
-      if (pciConfig.BaseClass != 0x03) {
-        continue;
-      }
-      quadPart = pciConfig.u.type0.BaseAddresses[0] & ~0xF;
-      printf(("bus: %u, slot: %u, vendorID: 0x%04X, addr: 0x%08X\n", bus, slot, pciConfig.VendorID, quadPart));
-      // skip windowed framebuffer (usually 0xA0000~0xBFFFF)
-      if (quadPart >= 0x80000000) {
-        physAddr.QuadPart = quadPart;
+      maxFunc = (pciConfig.HeaderType & 0x80) ? 8 : 1;
+      for (func = 0; func < maxFunc; func ++) {
+        if (func > 0) {
+          bytesRead = HalGetBusData(PCIConfiguration, bus, slot | (func << 5), &pciConfig, sizeof(pciConfig));
+          if (bytesRead == 0 || pciConfig.VendorID == 0xFFFF) {
+            continue;
+          }
+        }
+        if (pciConfig.BaseClass != 0x03 || (pciConfig.HeaderType & 0x7F)) {
+          continue;
+        }
+        bar0 = pciConfig.u.type0.BaseAddresses[0];
+        printf(("bus: %u, slot: %u, func: %u, vendorID: 0x%04X, bar0: 0x%08X\n", bus, slot, func, pciConfig.VendorID, bar0));
+        // skip windowed framebuffer (usually 0xA0000~0xBFFFF)
+        if (bar0 >= 0x80000000 && !(bar0 & 1)) {
+          physAddr.QuadPart = bar0 & ~0xF;
+          goto exitLoop;
+        }
       }
     }
   }
+exitLoop:
   mappedAddr = (PVOID *) deviceObject->DeviceExtension;
   *mappedAddr = NULL;
   __try {

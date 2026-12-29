@@ -190,8 +190,7 @@ BOOL detect_cutscene()
 
 void LimitGameTicks()
 {
-    /*
-    if (ddraw->ticksLimiter.hTimer)
+    if (ddraw->ticksLimiter.hTimer && ddraw->pSetWaitableTimer)
     {
         FILETIME ft = { 0 };
         GetSystemTimeAsFileTime(&ft);
@@ -206,11 +205,10 @@ void LimitGameTicks()
         }
 
         ddraw->ticksLimiter.dueTime.QuadPart += ddraw->ticksLimiter.tickLengthNs;
-        SetWaitableTimer(ddraw->ticksLimiter.hTimer, &ddraw->ticksLimiter.dueTime, 0, NULL, NULL, FALSE);
+        ddraw->pSetWaitableTimer(ddraw->ticksLimiter.hTimer, &ddraw->ticksLimiter.dueTime, 0, NULL, NULL, FALSE);
     }
     else
     {
-    */
         static DWORD nextGameTick;
         if (!nextGameTick)
         {
@@ -225,7 +223,7 @@ void LimitGameTicks()
             nextGameTick = tickCount;
         else
             Sleep(sleepTime);
-    // }
+    }
 }
 
 HRESULT __stdcall ddraw_Compact(IDirectDrawImpl *This)
@@ -1649,21 +1647,25 @@ ULONG __stdcall ddraw_Release(IDirectDrawImpl *This)
             ddraw->render.ev = NULL;
         }
 
-        /*
         if (This->ticksLimiter.hTimer)
         {
-            CancelWaitableTimer(This->ticksLimiter.hTimer);
+            if (This->pCancelWaitableTimer) {
+                This->pCancelWaitableTimer(This->ticksLimiter.hTimer);
+            }
             CloseHandle(This->ticksLimiter.hTimer);
             This->ticksLimiter.hTimer = NULL;
         }
 
         if (This->flipLimiter.hTimer)
         {
-            CancelWaitableTimer(This->flipLimiter.hTimer);
+            if (This->pCancelWaitableTimer) {
+                This->pCancelWaitableTimer(This->flipLimiter.hTimer);
+            }
             CloseHandle(This->flipLimiter.hTimer);
             This->flipLimiter.hTimer = NULL;
         }
 
+        /*
         if (This->fpsLimiter.hTimer)
         {
             CancelWaitableTimer(This->fpsLimiter.hTimer);
@@ -1808,6 +1810,14 @@ HRESULT WINAPI DirectDrawCreate(GUID FAR* lpGUID, LPDIRECTDRAW FAR* lplpDD, IUnk
     This->render.winVer = osVerInfo.dwMajorVersion;
 
     This->wine = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != 0;
+
+    HMODULE hKernel32 = GetModuleHandle("kernel32.dll");
+    if (hKernel32) {
+        This->pSwitchToThread = (SwitchToThread_t) GetProcAddress(hKernel32, "SwitchToThread");
+        This->pCreateWaitableTimerA = (CreateWaitableTimerA_t) GetProcAddress(hKernel32, "CreateWaitableTimerA");
+        This->pSetWaitableTimer = (SetWaitableTimer_t) GetProcAddress(hKernel32, "SetWaitableTimer");
+        This->pCancelWaitableTimer = (CancelWaitableTimer_t)GetProcAddress(hKernel32, "CancelWaitableTimer");
+    }
 
     Settings_Load();
 

@@ -122,19 +122,22 @@ static BOOL IsAvailable() {
                     if (vendorId == 0xFFFF) {
                         continue;
                     }
+                    headerType = GetBusData(bus, slot, func, 0xC);
                 }
                 baseClass = GetBusData(bus, slot, func, 8) >> 24;
-                if (baseClass != 0x03) {
+                if (baseClass != 0x03 || (headerType & 0x007F0000)) {
                     continue;
                 }
                 bar0 = GetBusData(bus, slot, func, 0x10);
                 printf(("bus: %lu, slot: %lu, func: %lu, vendorID: 0x%04lX, bar0: 0x%08lX\n", bus, slot, func, vendorId, bar0));
                 if (bar0 >= 0x80000000 && !(bar0 & 1)) {
                     dwAddr = bar0 & ~0xF;
+                    goto exitLoop;
                 }
             }
         }
     }
+exitLoop:
 
     /*
     hVWin32 = CreateFile("\\\\.\\VWIN32", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
