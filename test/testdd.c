@@ -14,6 +14,9 @@
 // #define SCREEN_PITCH PITCH(SCREEN_WIDTH*XPITCH)
 #define _256_TO_6(x) (((x) + 25)/51)
 
+static BOOL g_bMsgBox = FALSE;
+static FILE *g_fpDebug = NULL;
+
 void DbgPrint(const char *format, ...) {
   va_list args;
   char buffer[512];
@@ -21,9 +24,14 @@ void DbgPrint(const char *format, ...) {
   va_start(args, format);
   i = _vsnprintf(buffer, sizeof(buffer), format, args);
   buffer[i < 0 ? sizeof(buffer) - 1 : i] = '\0';
-  // OutputDebugStringA(buffer);
-  // TODO write into file under Win9x
-  MessageBoxA(NULL, buffer, "DirectDraw Test", MB_ICONEXCLAMATION);
+  if (g_bMsgBox) {
+    MessageBoxA(NULL, buffer, "DirectDraw Test", MB_ICONEXCLAMATION);
+  } else if (g_fpDebug) {
+    vfprintf(g_fpDebug, format, args);
+    fflush(g_fpDebug);
+  } else {
+    OutputDebugStringA(buffer);
+  }
   va_end(args);
 }
 
@@ -56,6 +64,10 @@ int CleanUp(int ret, HINSTANCE hInst, HWND hwnd, LPDIRECTDRAW lpDD, LPDIRECTDRAW
   }
   DestroyWindow(hwnd);
   UnregisterClass("DDrawWnd", hInst);
+  if (g_fpDebug) {
+    fclose(g_fpDebug);
+    g_fpDebug = NULL;
+  }
   return ret;
 }
 
@@ -88,7 +100,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
   PALETTEENTRY entries[256];
   int r, g, b;
 #endif
+  OSVERSIONINFO osvi;
 
+  g_bMsgBox = TRUE;
   // Read BMP
   fp = fopen("wizard.bmp", "rb");
   if (fp == NULL) {
@@ -148,6 +162,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInstance, LPSTR lpCmdLine, in
     DbgPrint("SetDisplayMode Failed, error = 0x%08lX", hr);
     return CleanUp(1, hInst, hwnd, lpDD, NULL, NULL, NULL, NULL);
   }
+
+  // MessageBox may not work after display mode set
+  g_bMsgBox = FALSE;
+  osvi.dwOSVersionInfoSize = sizeof(OSVERSIONINFO);
+  GetVersionEx(&osvi);
+  g_fpDebug = osvi.dwMajorVersion < 5 ? fopen("testdd.log", "wt") : NULL;
 
   lpPrimary = NULL;
   ZeroMemory(&ddsd, sizeof(ddsd));

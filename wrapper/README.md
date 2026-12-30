@@ -13,7 +13,7 @@
 - Under Windows NT 4.0, move `install.bat` and `sc.exe` into `nt351` folder and run it.
 - Copy `wrapper\ddraw.dll` into the same folder as the target application.
 - Run the application. The wrapper will load the real system `ddraw.dll` and forward calls automatically.
-- The wrapper wraps DirectDraw 2/3 as DirectDraw 5 (extract `wrapper-nt4.7z`), which makes DirectDraw 5 games such as [Need for Speed 3](http://www.chess-wizard.com/minigames/minigame_nfs3demo_nt4.htm) playable under Windows NT 4.0.
+- The wrapper wraps DirectDraw 2/3 as DirectDraw 5, which makes DirectDraw 5 games such as [Need for Speed 3](http://www.chess-wizard.com/minigames/minigame_nfs3demo_nt4.htm) playable under Windows NT 4.0.
 
 ### Win9x
 
